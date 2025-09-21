@@ -10,7 +10,7 @@ java -jar target/forum.jar --spring.profiles.active=test
 java -jar -Xms128M -Xmx128M -XX:PermSize=64m -XX:MaxPermSize=128m -Dspring.profiles.active=prod target/forum.jar
 ```
 
-## Exemplo de métricas
+## Exemplo de métricas 
 
 > http://localhost:8080/actuator/metrics/
 
@@ -379,4 +379,27 @@ Verificando em http://localhost:8080/actuator/prometheus que agora contém 5 err
 # TYPE auth_user_errors_total counter
 auth_user_errors_total{application="app-forum-api",} 5.0
 
+```
+
+# Utilizando o app em container
+
+> Utilize a branch: app-container.  
+
+```bash
+ git checkout app-container
+```
+
+Execute:
+```bash
+ docker-compose up -d   
+```
+
+Teste:
+```
+http://localhost/metrics
+```
+
+Prometheus:
+```
+http://localhost:9090/query
 ```
