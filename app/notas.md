@@ -1,20 +1,38 @@
-# Observabilidad: coletando métricas de uma aplicação com Prometheus
+# Observabilidade: Coletando Métricas com Micrometer, Prometheus e Grafana
 
-## Iniciando a aplicação em modo Dev
+## 📚 Índice
+
+- [1. Configuração Inicial](#1-configuração-inicial)
+- [2. Spring Boot Actuator](#2-spring-boot-actuator)
+- [3. Micrometer e Prometheus](#3-micrometer-e-prometheus)
+- [4. Métricas Personalizadas](#4-métricas-personalizadas)
+- [5. Docker e Container](#5-docker-e-container)
+- [6. Tipos de Dados do Prometheus](#6-tipos-de-dados-do-prometheus)
+- [7. Tipos de Dados de Consulta](#7-tipos-de-dados-de-consulta)
+- [8. PromQL: Seletores, Modificadores e Funções](#8-promql-seletores-modificadores-e-funções)
+- [9. Grafana](#9-grafana)
+
+---
+
+## 1. Configuração Inicial
+
+### Iniciando a aplicação em modo Dev
 ```bash
 java -jar target/forum.jar --spring.profiles.active=test
 ```
 
-## Iniciando a aplicação em modo Prod
+### Iniciando a aplicação em modo Prod
 ```bash
 java -jar -Xms128M -Xmx128M -XX:PermSize=64m -XX:MaxPermSize=128m -Dspring.profiles.active=prod target/forum.jar
 ```
 
-## Exemplo de métricas 
+## 2. Spring Boot Actuator
 
-> http://localhost:8080/actuator/metrics/
+### Endpoint de Métricas
 
-**jvm.gc.pause**
+> **URL**: http://localhost:8080/actuator/metrics/
+
+### Exemplo: jvm.gc.pause
 ```json
 {
    "name":"jvm.gc.pause",
@@ -54,7 +72,7 @@ java -jar -Xms128M -Xmx128M -XX:PermSize=64m -XX:MaxPermSize=128m -Dspring.profi
 }
 ```
 
-**hikaricp.connections**
+### Exemplo: hikaricp.connections
 ```json
 {
    "name":"hikaricp.connections",
@@ -77,20 +95,21 @@ java -jar -Xms128M -Xmx128M -XX:PermSize=64m -XX:MaxPermSize=128m -Dspring.profi
 }
 ```
 
-## Micrometer: Adequando os dados para o Prometheus
+## 3. Micrometer e Prometheus
 
-> Micrometer: [Link](https://micrometer.io/)
+### Configuração do Micrometer
 
-Adicionando a dependência:
+> **Micrometer**: https://micrometer.io/
+
+### Adicionando a dependência:
 ```xml
-    <dependency>
-			<groupId>io.micrometer</groupId>
-			<artifactId>micrometer-registry-prometheus</artifactId>			
-		</dependency>
+<dependency>
+    <groupId>io.micrometer</groupId>
+    <artifactId>micrometer-registry-prometheus</artifactId>			
+</dependency>
 ```
 
-
-Configurando:
+### Configuração no application.properties:
 
 ```properties
 # actuator
@@ -104,11 +123,11 @@ management.metrics.distribution.sla.http.server.requests=50ms, 100ms, 200ms, 300
 management.metrics.tags.application=app-forum-api
 ```
 
-Exemplo de métricas no formato para o Prometheus:
+### Exemplo de métricas no formato Prometheus
 
-> [http://localhost:8080/actuator/prometheus](http://localhost:8080/actuator/prometheus)
+**Endpoint Prometheus**: http://localhost:8080/actuator/prometheus
 
-```properties
+```prometheus
 # HELP hikaricp_connections_active Active connections
 # TYPE hikaricp_connections_active gauge
 hikaricp_connections_active{application="app-forum-api",pool="HikariPool-1",} 0.0
@@ -305,67 +324,67 @@ tomcat_sessions_active_current_sessions{application="app-forum-api",} 0.0
 jvm_buffer_memory_used_bytes{application="app-forum-api",id="mapped - 'non-volatile memory'",} 0.0
 jvm_buffer_memory_used_bytes{application="app-forum-api",id="mapped",} 0.0
 jvm_buffer_memory_used_bytes{application="app-forum-api",id="direct",} 8193.0
-
 ```
 
-## Adicionando métricas personalizadas
+## 4. Métricas Personalizadas
+
+### Adicionando Counters Personalizados
 
 ```java
-...
-
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 
 public class AutenticacaoController {
 
-	Counter authUserSuccess;
-	Counter authUserErrors;
+    Counter authUserSuccess;
+    Counter authUserErrors;
 
     public AutenticacaoController(MeterRegistry registry) {
-		authUserSuccess = Counter.builder("auth_user_success").description("usuarios autenticados").register(registry);
-		authUserErrors = Counter.builder("auth_user_errors").description("erros de login").register(registry);
-	}
-
-    ...
+        authUserSuccess = Counter.builder("auth_user_success")
+            .description("usuarios autenticados")
+            .register(registry);
+        authUserErrors = Counter.builder("auth_user_errors")
+            .description("erros de login")
+            .register(registry);
+    }
 
     @PostMapping
-	public ResponseEntity<TokenDto> autenticar(@RequestBody @Valid LoginForm form) {
-		UsernamePasswordAuthenticationToken dadosLogin = form.converter();
-		
-		try {
-			Authentication authentication = authManager.authenticate(dadosLogin);
-			String token = tokenService.gerarToken(authentication); 
-			authUserSuccess.increment();
-			return ResponseEntity.ok(new TokenDto(token, "Bearer"));
-			
-		} catch (AuthenticationException e) {
-			authUserErrors.increment();
-			return ResponseEntity.badRequest().build();
-		}
-	
-	}
-
-
+    public ResponseEntity<TokenDto> autenticar(@RequestBody @Valid LoginForm form) {
+        UsernamePasswordAuthenticationToken dadosLogin = form.converter();
+        
+        try {
+            Authentication authentication = authManager.authenticate(dadosLogin);
+            String token = tokenService.gerarToken(authentication); 
+            authUserSuccess.increment();
+            return ResponseEntity.ok(new TokenDto(token, "Bearer"));
+            
+        } catch (AuthenticationException e) {
+            authUserErrors.increment();
+            return ResponseEntity.badRequest().build();
+        }
+    }
+}
 ```
 
-auth_user_sucess
-```properties
+### Métricas Resultantes
+
+**auth_user_success**
+```prometheus
 # HELP auth_user_success_total usuarios autenticados
 # TYPE auth_user_success_total counter
 auth_user_success_total{application="app-forum-api",} 0.0
 ```
 
-auth_user_errors
-```properties
+**auth_user_errors**
+```prometheus
 # HELP auth_user_errors_total erros de login
 # TYPE auth_user_errors_total counter
 auth_user_errors_total{application="app-forum-api",} 0.0
 ```
 
-Testando com o Postman
+### Testando com cURL
 ```bash
 curl --location 'http://localhost:8080/auth' \
---header 'Conte: application/json' \
 --header 'Content-Type: application/json' \
 --data-raw '{
     "email": "moderador@email.com",
@@ -373,33 +392,708 @@ curl --location 'http://localhost:8080/auth' \
 }'
 ```
 
-Verificando em http://localhost:8080/actuator/prometheus que agora contém 5 erros:
-```properties
+### Verificando Métricas de Erro
+
+Após testes com falha de autenticação, verificando em http://localhost:8080/actuator/prometheus:
+
+```prometheus
 # HELP auth_user_errors_total erros de login
 # TYPE auth_user_errors_total counter
 auth_user_errors_total{application="app-forum-api",} 5.0
-
 ```
 
-# Utilizando o app em container
+## 5. Docker e Container
 
-> Utilize a branch: app-container.  
+### Utilizando o app em container
+
+> **Nota**: Utilize a branch `app-container`.
 
 ```bash
- git checkout app-container
+git checkout app-container
 ```
 
-Execute:
+### Executando com Docker Compose
 ```bash
- docker-compose up -d   
+docker-compose up -d   
 ```
 
-Teste:
-```
-http://localhost/metrics
+### URLs de Acesso
+
+- **Aplicação**: http://localhost/metrics
+- **Prometheus**: http://localhost:9090/query
+- **Grafana**: http://localhost:3000
+
+## 6. Tipos de Dados do Prometheus
+
+> **Documentação**: https://prometheus.io/docs/concepts/metric_types/
+
+### Anatomia de uma métrica no Prometheus
+
+```prometheus
+logback_events_total{application="app-forum-api", instance="app-forum-api:8080", job="app-forum-api", level="info"}
 ```
 
-Prometheus:
+**Componentes:**
+- **metric name**: `logback_events_total`
+- **labels (rótulos)**: `{application="app-forum-api", instance="app-forum-api:8080", job="app-forum-api", level="info"}`
+- **sample**: resultado da consulta por métrica
+
+> É através dos rótulos que realizamos as pesquisas de séries temporais.
+
+O Prometheus trabalha com diferentes tipos de dados de métricas:
+
+### 1. Counter (Contador)
+- **Descrição**: Valor que só pode aumentar ou ser resetado para zero
+- **Uso**: Contagem de eventos, requisições, erros, etc.
+- **Características**: 
+  - Sempre cresce ou reseta
+  - Nunca diminui
+  - Útil para calcular taxas
+
+**Exemplos:**
 ```
-http://localhost:9090/query
+http_requests_total{method="GET", status="200"} 1234
+errors_total{type="timeout"} 42
 ```
+
+### 2. Gauge (Medidor)
+- **Descrição**: Valor que pode subir ou descer arbitrariamente
+- **Uso**: Temperatura, uso de CPU, memória, número de conexões ativas
+- **Características**:
+  - Pode aumentar ou diminuir
+  - Representa valor atual/instantâneo
+
+**Exemplos:**
+```prometheus
+cpu_usage_percent{cpu="0"} 65.2
+memory_usage_bytes{instance="app-1"} 1073741824
+active_connections{service="database"} 25
+```
+
+### 3. Histogram (Histograma)
+- **Descrição**: Amostra observações e as conta em buckets configuráveis
+- **Uso**: Latência de requisições, tamanhos de resposta, durações
+- **Características**:
+  - Múltiplas séries temporais
+  - Buckets cumulativos
+  - Inclui `_count`, `_sum` e `_bucket`
+
+**Exemplos:**
+```prometheus
+http_request_duration_seconds_bucket{le="0.1"} 1000
+http_request_duration_seconds_bucket{le="0.5"} 1500
+http_request_duration_seconds_bucket{le="1.0"} 2000
+http_request_duration_seconds_bucket{le="+Inf"} 2100
+http_request_duration_seconds_count 2100
+http_request_duration_seconds_sum 850.5
+```
+
+### 4. Summary (Resumo)
+- **Descrição**: Similar ao histogram, mas calcula quantis no lado do cliente
+- **Uso**: Latência, tamanhos quando você precisa de percentis específicos
+- **Características**:
+  - Quantis pré-calculados
+  - Inclui `_count` e `_sum`
+  - Menos flexível que histogram para agregação
+
+**Exemplos:**
+```prometheus
+http_request_duration_seconds{quantile="0.5"} 0.232
+http_request_duration_seconds{quantile="0.9"} 0.821
+http_request_duration_seconds{quantile="0.99"} 1.234
+http_request_duration_seconds_count 2100
+http_request_duration_seconds_sum 850.5
+```
+
+### Labels (Rótulos)
+
+Todos os tipos podem ter labels para adicionar dimensões:
+
+```prometheus
+metric_name{label1="value1", label2="value2"} value timestamp
+```
+
+**Exemplo:**
+```prometheus
+http_requests_total{method="GET", endpoint="/api/users", status="200"} 1500
+```
+
+### Casos de Uso por Tipo
+
+| Tipo | Quando Usar | Exemplos |
+|------|-------------|----------|
+| **Counter** | Eventos que só aumentam | Requisições HTTP, erros, bytes enviados |
+| **Gauge** | Valores que sobem/descem | CPU, memória, temperatura, filas |
+| **Histogram** | Distribuição de valores | Latência, tamanho de resposta |
+| **Summary** | Percentis específicos | SLA de latência, tamanhos de arquivo |
+
+### Exemplo Prático no Spring Boot
+
+Para o projeto Spring Boot com Actuator, você verá métricas como:
+
+```prometheus
+# Counter
+http_server_requests_seconds_count{method="GET",status="200",uri="/actuator/health"} 45
+
+# Gauge  
+jvm_memory_used_bytes{area="heap",id="PS Old Gen"} 1.234567E8
+
+# Histogram
+http_server_requests_seconds_bucket{le="0.001",method="GET",status="200",uri="/topicos"} 10
+```
+
+## 7. Tipos de Dados de Consulta
+
+### 1. Instant Vector (Vetor Instantâneo)
+- **Descrição**: Conjunto de séries temporais contendo uma única amostra para cada série temporal em um timestamp específico
+- **Formato**: `metric_name{labels} value`
+- **Uso**: Valores atuais/mais recentes
+
+**Exemplos:**
+```promql
+# Consulta
+http_requests_total
+
+# Resultado (instant vector)
+http_requests_total{method="GET", status="200"} 1234 @1632150000
+http_requests_total{method="POST", status="201"} 567 @1632150000
+http_requests_total{method="GET", status="404"} 89 @1632150000
+```
+
+### 2. Range Vector (Vetor de Intervalo)
+- **Descrição**: Conjunto de séries temporais contendo múltiplas amostras ao longo de um período de tempo
+- **Formato**: `metric_name{labels}[time_range]`
+- **Uso**: Análise de tendências, cálculos de taxa
+
+**Exemplos:**
+```promql
+# Consulta
+http_requests_total[5m]
+
+# Resultado (range vector)
+http_requests_total{method="GET", status="200"} 
+  1200 @1632149700
+  1220 @1632149760
+  1234 @1632150000
+
+http_requests_total{method="POST", status="201"}
+  550 @1632149700
+  560 @1632149760
+  567 @1632150000
+```
+
+### 3. Scalar (Escalar)
+- **Descrição**: Valor numérico simples de ponto flutuante
+- **Uso**: Resultado de funções matemáticas, constantes
+
+**Exemplos:**
+```promql
+# Consulta que retorna scalar
+count(up)
+# Resultado: 5
+
+# Operação matemática
+rate(http_requests_total[5m]) * 60
+# Resultado: 12.5 (requests per minute)
+```
+
+### 4. String (String)
+- **Descrição**: Valor de string simples (raramente usado)
+- **Uso**: Principalmente em funções específicas
+
+### Conversões entre Tipos
+
+#### Range Vector → Instant Vector
+Funções que convertem range vectors em instant vectors:
+
+```promql
+# rate() - taxa por segundo
+rate(http_requests_total[5m])
+
+# increase() - aumento total no período
+increase(http_requests_total[5m])
+
+# avg_over_time() - média no período
+avg_over_time(cpu_usage[10m])
+
+# max_over_time() - valor máximo no período
+max_over_time(memory_usage[1h])
+```
+
+#### Instant Vector → Scalar
+Funções de agregação:
+
+```promql
+# sum() - soma de todos os valores
+sum(http_requests_total)
+
+# count() - conta quantas séries
+count(up == 1)
+
+# avg() - média de todos os valores
+avg(cpu_usage)
+```
+
+### Exemplos Práticos por Categoria
+
+#### Instant Vector Queries:
+```promql
+# CPU atual de cada instância
+cpu_usage_percent
+
+# Memória atual com filtro
+memory_usage_bytes{instance="app-1"}
+
+# Status de saúde
+up{job="prometheus"}
+```
+
+#### Range Vector Queries:
+```promql
+# CPU nos últimos 10 minutos
+cpu_usage_percent[10m]
+
+# Requisições HTTP na última hora
+http_requests_total[1h]
+
+# Latência nos últimos 5 minutos
+http_request_duration_seconds[5m]
+```
+
+#### Resultados Scalar:
+```promql
+# Taxa de requisições por segundo
+rate(http_requests_total[5m])
+
+# Percentual de instâncias online
+(count(up == 1) / count(up)) * 100
+
+# Diferença entre valores
+max(memory_usage) - min(memory_usage)
+```
+
+### Uso em Dashboards do Grafana
+
+#### Para Gráficos de Linha (Time Series):
+```promql
+# Instant vector - mostra evolução no tempo
+rate(http_requests_total[5m])
+```
+
+#### Para Single Stat/Gauge:
+```promql
+# Scalar - valor único atual
+sum(rate(http_requests_total[5m]))
+```
+
+#### Para Tabelas:
+```promql
+# Instant vector - múltiplas séries
+cpu_usage_percent
+```
+
+### Funções Importantes por Tipo
+
+#### Para Range Vectors:
+- `rate()` - Taxa por segundo
+- `irate()` - Taxa instantânea
+- `increase()` - Aumento total
+- `avg_over_time()` - Média no período
+- `max_over_time()` - Máximo no período
+- `min_over_time()` - Mínimo no período
+
+#### Para Instant Vectors:
+- `sum()` - Soma
+- `avg()` - Média
+- `max()` - Máximo
+- `min()` - Mínimo
+- `count()` - Contagem
+- `topk()` - Top K valores
+
+### Dica Importante
+
+A maioria dos alertas e dashboards usam **instant vectors** porque você quer o valor "atual" ou uma taxa calculada. Range vectors são principalmente usados como entrada para funções que os convertem em instant vectors.
+
+## 8. PromQL: Seletores, Modificadores e Funções
+
+### Seletores (Selectors)
+
+#### Seletor Básico
+```promql
+# Seleciona todas as séries de uma métrica
+http_requests_total
+
+# Resultado: todas as séries com diferentes labels
+http_requests_total{method="GET", status="200"}
+http_requests_total{method="POST", status="201"}
+```
+
+#### Seletores com Labels
+```promql
+# Igualdade
+http_requests_total{method="GET"}
+
+# Desigualdade
+http_requests_total{status!="200"}
+
+# Regex (=~)
+http_requests_total{status=~"2.*"}
+
+# Regex negativa (!~)
+http_requests_total{endpoint!~"/health|/metrics"}
+
+# Múltiplos labels
+http_requests_total{method="GET", status="200", instance="app-1"}
+```
+
+### Modificadores (Modifiers)
+
+#### Offset (Deslocamento no Tempo)
+```promql
+# Valor de 5 minutos atrás
+http_requests_total offset 5m
+
+# Comparação atual vs. 1 hora atrás
+http_requests_total - http_requests_total offset 1h
+
+# Range vector com offset
+rate(http_requests_total[5m] offset 10m)
+```
+
+#### @ (Timestamp Específico)
+```promql
+# Valor em timestamp específico
+http_requests_total @ 1609459200
+
+# Range vector em timestamp específico
+rate(http_requests_total[5m] @ 1609459200)
+```
+
+### Funções Principais
+
+#### Funções de Taxa/Rate
+```promql
+# Taxa por segundo (mais comum)
+rate(http_requests_total[5m])
+
+# Taxa instantânea (último ponto)
+irate(http_requests_total[5m])
+
+# Aumento total no período
+increase(http_requests_total[1h])
+```
+
+#### Funções de Agregação
+```promql
+# Soma de todas as séries
+sum(http_requests_total)
+
+# Soma agrupada por label
+sum by (method) (http_requests_total)
+
+# Média
+avg(cpu_usage_percent)
+
+# Máximo e mínimo
+max(memory_usage_bytes)
+min(disk_free_bytes)
+
+# Contagem
+count(up == 1)  # quantas instâncias estão up
+```
+
+#### Funções de Tempo (Over Time)
+```promql
+# Média nos últimos 10 minutos
+avg_over_time(cpu_usage[10m])
+
+# Máximo nas últimas 2 horas
+max_over_time(response_time[2h])
+
+# Mínimo no último dia
+min_over_time(memory_free[1d])
+
+# Delta (diferença entre primeiro e último valor)
+delta(cpu_usage[1h])
+```
+
+#### Funções de Ranking
+```promql
+# Top 5 maiores valores
+topk(5, http_requests_total)
+
+# Bottom 3 menores valores
+bottomk(3, memory_usage)
+
+# Quantile (percentil)
+quantile(0.95, http_request_duration)
+```
+
+#### Funções Matemáticas
+```promql
+# Arredondamento
+round(cpu_usage_percent)
+
+# Valor absoluto
+abs(temperature_diff)
+
+# Raiz quadrada
+sqrt(power_consumption)
+
+# Logaritmo
+ln(growth_rate)
+```
+
+#### Funções de String/Label
+```promql
+# Adicionar/modificar labels
+label_replace(up, "environment", "prod", "instance", ".*")
+
+# Agrupar labels
+group_left (cpu_usage * on(instance) group_left(datacenter) server_info)
+```
+
+### Exemplos Práticos Combinados
+
+#### Monitoramento de Aplicação
+```promql
+# Taxa de erro nos últimos 5 minutos por endpoint
+sum by (endpoint) (rate(http_requests_total{status=~"5.*"}[5m]))
+
+# Percentil 95 de latência
+histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))
+
+# Comparação de tráfego (agora vs. 1 semana atrás)
+sum(rate(http_requests_total[1h])) / sum(rate(http_requests_total[1h] offset 7d))
+```
+
+#### Monitoramento de Sistema
+```promql
+# CPU média por datacenter
+avg by (datacenter) (cpu_usage_percent)
+
+# Memória disponível em porcentagem
+(memory_free / memory_total) * 100
+
+# Top 5 instâncias com maior uso de disco
+topk(5, 100 - (disk_free / disk_total * 100))
+```
+
+#### Alertas Comuns
+```promql
+# Alta taxa de erro (>5%)
+sum(rate(http_requests_total{status=~"5.*"}[5m])) / sum(rate(http_requests_total[5m])) > 0.05
+
+# CPU alto por mais de 5 minutos
+avg_over_time(cpu_usage[5m]) > 80
+
+# Serviço down
+up == 0
+```
+
+### Dicas de Uso
+
+1. **Sempre use rate() com counters**: `rate(counter[5m])` não `counter`
+2. **Agrupe por labels relevantes**: `sum by (service, method)` para agrupar
+3. **Use offset para comparações**: comparar com períodos anteriores
+4. **Combine funções**: `avg(rate(http_requests[5m]))` para taxa média
+
+---
+
+## 9. Grafana
+
+### Configurando o Grafana
+Crie a pasta:
+> mkdir grafana
+
+Ajuste as permissões de gravação:
+> chmod 777 grafana
+
+Ajuste o arquivo `docker-compose.yml`:
+> vim docker-compose.yml
+
+E adicione o trecho abaixo:
+```properties
+  grafana-forum-api:
+    image: grafana/grafana
+    container_name: grafana-forum-api
+    volumes:
+      - ./grafana:/var/lib/grafana
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    networks:
+      - monit
+    depends_on:
+      - prometheus-forum-api
+```
+
+Inicie o docker novamente:
+> docker-compose up -d
+
+Para acessar o Grafana com usuário `admin` e senha `admin` e altere a senha a seguir:
+> http://localhost:3000/login
+
+Após logar em `Connections > Add new connection` procure por `Prometheus` e `Add new data source` com os dados a seguir:
+- `nome`: prometheus
+- `connection`: http://prometheus-forum-api:9090
+
+Clique no botão `Sava & Test` para salvar.
+
+### Variáveis no Grafana
+
+#### Por que usar variáveis?
+
+**Problema**: Em sistemas distribuídos você tem múltiplas instâncias, ambientes, regiões, etc.
+**Solução**: Variáveis permitem reutilizar um dashboard para diferentes contextos.
+
+#### Benefícios
+- **Escalabilidade**: 1 dashboard para N instâncias
+- **Eficiência**: Reduz manutenção de múltiplos dashboards  
+- **Flexibilidade**: Mudança rápida de contexto (dev→prod)
+- **Troubleshooting**: Drill-down eficiente
+
+#### Entendendo Como Configurar Variáveis
+
+##### 1. Acesse Dashboard Settings
+```
+Dashboard → Settings → Variables → New variable
+```
+
+##### 2. Variável Custom (Ambiente)
+```
+Name: environment
+Type: Custom
+Custom options: dev,test,prod
+Multi-value: ❌
+Include All option: ❌
+```
+
+##### 3. Variável Query (Instâncias)
+```
+Name: instance
+Type: Query
+Query: label_values(up{environment="$environment"}, instance)
+Multi-value: ✅
+Include All option: ✅
+```
+
+##### 4. Variável Query (Serviços)
+```
+Name: service
+Type: Query  
+Query: label_values(up{environment="$environment"}, service)
+Multi-value: ✅
+Include All option: ✅
+```
+
+#### Usando Variáveis em Painéis
+
+##### CPU por Instância
+```promql
+avg by (instance) (cpu_usage{environment="$environment", instance=~"$instance"})
+```
+
+##### Requisições HTTP por Serviço
+```promql
+sum by (service) (rate(http_requests_total{environment="$environment", service=~"$service"}[5m]))
+```
+
+##### Taxa de Erro Global
+```promql
+sum(rate(http_requests_total{status=~"5.*", environment="$environment", service=~"$service"}[5m])) / 
+sum(rate(http_requests_total{environment="$environment", service=~"$service"}[5m])) * 100
+```
+
+#### Exemplo Prático: Dashboard de Monitoramento
+
+##### Configuração das Variáveis:
+1. **environment**: `dev,test,prod`
+2. **service**: `label_values(up{environment="$environment"}, service)`
+3. **instance**: `label_values(up{environment="$environment", service=~"$service"}, instance)`
+
+##### Painéis com Variáveis:
+
+**1. Painel: Uptime por Serviço**
+```promql
+up{environment="$environment", service=~"$service"}
+```
+
+**2. Painel: Memória JVM**
+```promql
+jvm_memory_used_bytes{environment="$environment", instance=~"$instance", area="heap"}
+```
+
+**3. Painel: Top 5 Endpoints com Mais Requisições**
+```promql
+topk(5, sum by (uri) (rate(http_server_requests_seconds_count{environment="$environment", instance=~"$instance"}[5m])))
+```
+
+#### Resultado Prático
+- **Sem variáveis**: 3 ambientes × 5 serviços = **15 dashboards**
+- **Com variáveis**: **1 dashboard** reutilizável
+
+#### Dicas Importantes
+- Use regex `=~` para multi-value: `instance=~"$instance"`
+- Ordem das variáveis importa (dependências)
+- Teste queries antes de criar painéis
+- Use `Include All` quando apropriado
+
+
+### Criando o Dashboard
+### Criando uma pasta para armazenar os dashs do projeto
+
+Acesse o caminho a seguir e adicione `dash-forum-api`:
+```
+Dashboard > New > New Folder
+```
+
+#### Criando o Dashboard
+Em `Dashboards > dash-forum-api` clique no botão `New > New Dashboard`, então clique em `Settings` e em `Title`entre com o valor `dash-forum-api`. Depois clique em `Save dashboard`.
+
+#### Adicionando Váriaveis ao nosso projeto
+
+Clique em `Variables` em `Settings` no dash `dash-forum-api`.
+
+#### Criando a váriavel ***application***:
+- type: query
+- name: application
+- label: application
+- data source: prometheus
+- query type: label values
+- label: application
+
+Salve e volte a `Variables` para adicionar novas variaveis.
+
+![](./images/variables.png)
+
+#### Criando uma Row e Adicionando Paineis
+
+![](./images/dash_1.png)
+1. Em `dash-api-forum` adicione a `Row` ***API Basic***
+2. Depois adicione as méticas:
+    - **process_uptime_seconds**:
+        - Visualization: Stat
+        - process_uptime_seconds{application="$application", instance="$instance", job="app-forum-api"}
+        - Title: Uptime
+        - Description: API Uptime
+        - Graph mode: None
+        - Unit: Duration(hh:mm:ss)
+        - Threshold: Base (Azul)
+    - **process_start_time_seconds**:
+        - Visualization: Stat
+        - process_start_time_seconds{application="$application", instance="$instance", job="app-forum-api"} * 1000
+        - Title: Start Time
+        - Description: Hora de inicialização da API
+        - Graph mode: None
+        - Unit: Datetime ISO
+        - Threshold: Base (Azul)
+3. Então arreste os paineis para dentro da `Row API Basic`
+
+
+## 📚 Referências
+
+- **Prometheus Documentation**: https://prometheus.io/docs/
+- **Micrometer**: https://micrometer.io/
+- **PromQL (Queries Prometheus)**: https://prometheus.io/docs/prometheus/latest/querying/
+
